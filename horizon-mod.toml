@@ -1,6 +1,6 @@
 id = "easy_auth"
 name = "Easy Auth"
-version = "0.1.0"
+version = "0.1.2"
 description = "PIN accounts for offline-mode servers: new players are held as spectators until they register or log in. Server-side only: vanilla clients need nothing."
 authors = ["GoodDay360"]
 license = "MIT"
@@ -12,5 +12,5 @@ side = "server"
 capabilities = ["registries"]
 
 [wasm]
-sha512 = "d4ec94b9c6e8ef2afff3ca7ed24d656c5a245d7462c4d6851343ac2b382c70733b9e032900ebb3bb150bb157045b09c5c2c77f513ff56eb0467bea919fa8a06c"
+sha512 = "e6f277f7d7faca585f39cbcec3bf76e05ce36e77768727f332c322c9d297432fdb61e3000f51345352b84b2d239c9c250b4cecdda48b96d760978634000f3db6"
 toolchain = "1.99.1 58cf8f9c35b355199727627d07ae34a4e2846d67"
