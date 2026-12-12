@@ -17,7 +17,7 @@ and returns the player to the login form.
   `horizon-mod-data/easy_auth/clock.dat` (`store::now_millis`), with a 50 ms/tick fallback.
   Sessions are wall-clock milliseconds, not ticks, because Horizon pauses an empty server.
 - **No dependency but the API crate.** SHA-256 is implemented in `src/auth/sha256.rs`; the
-  KDF is `src/auth/pin.rs` (salted, 1,000 iterations to fit the wasm hook budget, constant-time compare).
+  KDF is `src/auth/pin.rs` (salted, 250 iterations to fit the wasm hook budget, constant-time compare).
 - **Fail closed on data it does not understand.** A state file with an unknown record is read
   but not overwritten (`store::Loaded::writable`).
 
