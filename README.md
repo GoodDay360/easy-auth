@@ -99,7 +99,7 @@ session	<uuid>	<ip or ->	<last seen ms>
 ```
 
 No PIN is ever stored. Each account keeps a random 16-byte salt and a SHA-256 hash iterated
-20,000 times; a login recomputes it and compares in constant time. A file written by a newer
+1,000 times (small enough to finish inside a wasm hook's ~100 ms budget); a login recomputes it and compares in constant time. A file written by a newer
 version, or one with a record this version does not understand, is read for what it can give but
 **never overwritten**.
 

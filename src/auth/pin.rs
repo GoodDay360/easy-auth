@@ -10,11 +10,12 @@ use super::sha256::Sha256;
 pub const MIN_LEN: usize = 6;
 /// Longest PIN a player may choose; the dialogs' text inputs also stop at this.
 pub const MAX_LEN: usize = 16;
-/// Iterations for a newly set PIN. An account stores its own count, so this may change later.
-pub const ITERATIONS: u32 = 20_000;
+/// Iterations for a newly set PIN. Kept small: the hash runs inside a wasm hook, whose
+/// budget is about 100 ms. An account stores its own count.
+pub const ITERATIONS: u32 = 1_000;
 /// A hard cap when reading an account from disk, so a damaged or hostile file can't make a
 /// login spin for minutes.
-pub const MAX_ITERATIONS: u32 = 1_000_000;
+pub const MAX_ITERATIONS: u32 = 4_000;
 
 /// Whether `pin` is a PIN this mod accepts: 6 to 16 printable ASCII characters.
 pub fn valid(pin: &str) -> bool {
