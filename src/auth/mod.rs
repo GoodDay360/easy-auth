@@ -384,7 +384,7 @@ pub fn logged_in(host: &mut dyn ServerHost, uuid: u128, name: &str) {
             show_step(host, uuid, step);
         }
         Decision::Restore(mode) => {
-            if !restore_mode(host, uuid, mode) {
+            if !force_game_mode(host, uuid, mode) {
                 set_restore_pending(uuid, true);
             }
         }
@@ -564,13 +564,8 @@ pub fn tick(host: &mut dyn ServerHost) {
             set_lock_pending(item.uuid, false);
         }
 
-        if item.restore_pending {
-            if item.original_mode == GameMode::Spectator
-                || player.game_mode(host) == Some(item.original_mode)
-                || player.set_game_mode(host, item.original_mode)
-            {
-                set_restore_pending(item.uuid, false);
-            }
+        if item.restore_pending && force_game_mode(host, item.uuid, item.original_mode) {
+            set_restore_pending(item.uuid, false);
         }
 
         if !item.locked || !item.dialog_pending || now < item.dialog_retry_at {
@@ -1509,7 +1504,7 @@ fn lock_player(host: &mut dyn ServerHost, uuid: u128) {
     }
 }
 
-/// Gives the player `mode` back. False when they are gone or the change was refused.
+/// Gives the player `mode` back, best effort, without forcing a packet.
 fn restore_mode(host: &mut dyn ServerHost, uuid: u128, mode: GameMode) -> bool {
     if mode == GameMode::Spectator {
         return true;
@@ -1521,6 +1516,36 @@ fn restore_mode(host: &mut dyn ServerHost, uuid: u128, mode: GameMode) -> bool {
         return true;
     }
     player.set_game_mode(host, mode)
+}
+
+/// Puts the player back in `mode` and makes sure the client is told.
+///
+/// A plain `set_game_mode` is skipped when the server already thinks the player is in `mode`,
+/// but a client can be left on the spectator screen after the dialog/join race. A real
+/// transition through another mode re-sends the game-mode packet (and resets a spectating
+/// camera). If the API path does nothing, the console `/gamemode` path is tried as well.
+fn force_game_mode(host: &mut dyn ServerHost, uuid: u128, mode: GameMode) -> bool {
+    if mode == GameMode::Spectator {
+        return true;
+    }
+    let Some(player) = host.player(uuid) else {
+        return false;
+    };
+    let intermediate = if mode == GameMode::Adventure {
+        GameMode::Survival
+    } else {
+        GameMode::Adventure
+    };
+    let _ = player.set_game_mode(host, intermediate);
+    if player.set_game_mode(host, mode) || player.game_mode(host) == Some(mode) {
+        return true;
+    }
+    if let Some(name) = player.name(host) {
+        let _ = host
+            .commands()
+            .run_command(&format!("gamemode {} {}", mode.name(), name));
+    }
+    player.game_mode(host) == Some(mode)
 }
 
 fn complete(host: &mut dyn ServerHost, uuid: u128, message: &str, restore: bool) {
@@ -1544,12 +1569,16 @@ fn complete(host: &mut dyn ServerHost, uuid: u128, message: &str, restore: bool)
         // Always close the dialog, even if the online entry vanished: the client is on a
         // "Waiting for Server" overlay until it hears from us.
         let _ = player.clear_dialog(host);
-        if let Some(mode) = mode {
-            if restore && mode != GameMode::Spectator && player.game_mode(host) != Some(mode)
-                && !player.set_game_mode(host, mode)
-            {
-                set_restore_pending(uuid, true);
-            }
+        if let Some(mode) = mode
+            && restore
+            && mode != GameMode::Spectator
+            && !force_game_mode(host, uuid, mode)
+        {
+            set_restore_pending(uuid, true);
+            let _ = player.tell(
+                host,
+                Text::literal("Could not restore your game mode; reconnecting will fix it."),
+            );
         }
         let _ = player.action_bar(host, Text::literal(message));
     }
