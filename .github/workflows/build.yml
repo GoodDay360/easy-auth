@@ -40,7 +40,7 @@ env:
   # the published SDKs lag the server (the newest ones still carry the banned clipboard calls).
   # Bump this with the server build.
   GAME_REPO: https://gitlab.com/horizon-rust/horizon.git
-  GAME_COMMIT: 6e51d0376a684b3b24d0e4e933ef45720230c31a
+  GAME_COMMIT: d9d51e873915f3897c870f2ef2ea2e9e025f2ce1
   # The Horizon commit the registry's reviewers check with; the tool is built from it.
   REGISTRY_REV_URL: https://gitlab.com/horizon-rust/horizon-mods/-/raw/main/.github/horizon-rev
   # Horizon moved to GitLab; SDKs are published here, not on GitHub releases.
