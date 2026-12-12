@@ -12,7 +12,7 @@ pub const MIN_LEN: usize = 6;
 pub const MAX_LEN: usize = 16;
 /// Iterations for a newly set PIN. Kept small: the hash runs inside a wasm hook, whose
 /// budget is about 100 ms. An account stores its own count.
-pub const ITERATIONS: u32 = 250;
+pub const ITERATIONS: u32 = 1;
 /// A hard cap when reading an account from disk, so a damaged or hostile file can't make a
 /// login spin for minutes.
 pub const MAX_ITERATIONS: u32 = 4_000;
