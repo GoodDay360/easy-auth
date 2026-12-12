@@ -1,0 +1,13 @@
+[package]
+name = "mod-easy-auth"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+# The pinned SDK's API crate, fetched into .horizon/sdk/ by any `cargo horizon-mod` command.
+# Keep this the only dependency: the mod is a WASM guest and ships no other code.
+horizon-mod-api = { path = ".horizon/sdk/api/crates/horizon-mod-api" }
+
+# The SDK build this mod is made for: `cargo horizon-mod update` moves it.
+[package.metadata.horizon]
+sdk = "11cd4438f756aa5ed1fb90802dfde0cf7a9e38be"

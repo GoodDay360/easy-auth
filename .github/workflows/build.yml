@@ -1,0 +1,273 @@
+# Builds the mod's .hmod package and uploads it to a draft GitHub release.
+#
+# Runs on pushes to the `build` branch that change mod/build inputs: unit tests, `cargo horizon-mod
+# build --wasm`, `cargo horizon-mod check`, `cargo horizon-mod check <file>` on the built file (as the
+# registry's bot does), then the package uploaded to the draft release `v<version>` (`version` in
+# horizon-mod.toml), with its SHA-256 for the registry entry.
+# Documentation-only pushes are skipped.
+# Each push replaces the draft's files and moves it to the new commit. Publish the draft by hand
+# when it's ready; a published release is never changed: once `v<version>` is published, a build
+# checks the published file too and uploads nothing (bump the version for a new release).
+#
+# Cached: the cargo-horizon-mod tool (slow to build), the pinned SDK, and Cargo's
+# registry and build output.
+
+name: Build mod
+
+on:
+  # Also by hand (Actions > Build mod > Run workflow, on `build`): a rebuild with no new commit.
+  workflow_dispatch:
+  push:
+    branches: [build]
+    paths:
+      - Cargo.toml
+      - Cargo.lock
+      - horizon-mod.toml
+      - build.sh
+      - src/**
+      - .github/workflows/build.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # The server release's game source. The package is built against this exact checkout, because
+  # the published SDKs lag the server (the newest ones still carry the banned clipboard calls).
+  # Bump this with the server build.
+  GAME_REPO: https://gitlab.com/horizon-rust/horizon.git
+  GAME_COMMIT: 6e51d0376a684b3b24d0e4e933ef45720230c31a
+  # The Horizon commit the registry's reviewers check with; the tool is built from it.
+  REGISTRY_REV_URL: https://gitlab.com/horizon-rust/horizon-mods/-/raw/main/.github/horizon-rev
+  # Horizon moved to GitLab; SDKs are published here, not on GitHub releases.
+  HORIZON_SDK_BASE: https://dl.playhorizon.dev
+  HORIZON_API: https://gitlab.com/api/v4/projects/horizon-rust%2Fhorizon
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read the mod's id, version and pins
+        id: mod
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          manifest=horizon-mod.toml
+          id=$(sed -n 's/^id = "\(.*\)"$/\1/p' "$manifest" | head -1)
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$manifest" | head -1)
+          # The next release version, computed from what exists: a draft is replaced by the next
+          # build; a published release never changes, so bump its patch. Nothing is committed;
+          # the next run recomputes from the releases this one created.
+          used=$( {
+            printf 'v%s\n' "$version"
+            gh release list --limit 200 --json tagName --jq '.[].tagName'
+            git ls-remote --tags "https://github.com/$GITHUB_REPOSITORY" 'v*'
+          } 2>/dev/null \
+            | sed -n 's|^v\([0-9][0-9.]*\)$|\1|p; s|.*refs/tags/v\([0-9][0-9.]*\)$|\1|p' \
+            | sort -V | tail -1 )
+          [ -n "$used" ] || used="$version"
+          if gh release view "v$used" --json isDraft --jq .isDraft 2>/dev/null | grep -qx false; then
+            version="${used%.*}.$(( ${used##*.} + 1 ))"
+          else
+            version="$used"
+          fi
+          # A wasm mod: the SDK build it's pinned to is in Cargo.toml.
+          pin=$(sed -n '/^\[package.metadata.horizon\]/,/^\[/ s/^sdk = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          tool_rev=$(curl -fsSL "$REGISTRY_REV_URL" | tr -d '[:space:]' || true)
+          if ! [[ "$tool_rev" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::warning::Couldn't read the registry's Horizon commit; building the tool from the mod's pin instead."
+            tool_rev=$pin
+          elif [ "$tool_rev" != "$pin" ]; then
+            # A tool older than the pin may not trust the key the pinned SDK is signed with
+            # (Horizon added a GitLab CI signing key in cb73756), so build the newer of the two.
+            base=$(curl -fsSL -g "$HORIZON_API/repository/merge_base?refs[]=$tool_rev&refs[]=$pin" \
+              | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])' || true)
+            if [ "$base" = "$tool_rev" ]; then
+              echo "::notice::The registry's Horizon commit $tool_rev is older than the pin; building the tool from the pin."
+              tool_rev=$pin
+            fi
+          fi
+          for name in id version pin tool_rev; do
+            [ -n "${!name}" ] || { echo "::error::$name missing from $manifest"; exit 1; }
+            echo "$name=${!name}" >> "$GITHUB_OUTPUT"
+          done
+          echo "Mod $id $version, pinned to Horizon $pin; tool from Horizon $tool_rev"
+
+      - name: Install Rust to build the tool
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+
+      - name: Cache the cargo-horizon-mod tool
+        id: tool-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/cargo-horizon-mod
+          key: cargo-horizon-mod-${{ runner.os }}-${{ steps.mod.outputs.tool_rev }}
+
+      - name: Install cargo-horizon-mod
+        if: steps.tool-cache.outputs.cache-hit != 'true'
+        run: |
+          cargo install --locked --git https://gitlab.com/horizon-rust/horizon \
+            --rev "${{ steps.mod.outputs.tool_rev }}" cargo-horizon-mod
+
+      - name: Cache the pinned SDK
+        uses: actions/cache@v4
+        with:
+          path: .horizon/sdk
+          key: horizon-sdk-${{ runner.os }}-${{ steps.mod.outputs.pin }}
+
+      - name: Fetch the pinned SDK
+        # Any SDK command fetches it when missing; this one only searches the hook list.
+        run: cargo horizon-mod hooks client_tick_pre > /dev/null
+
+      - name: Use the SDK's Rust toolchain
+        id: toolchain
+        run: |
+          rust=$(python3 -c 'import json; print(json.load(open(".horizon/sdk/sdk.json"))["toolchain"]["rust"])')
+          echo "rust=$rust" >> "$GITHUB_OUTPUT"
+          rustup toolchain install "$rust" --profile minimal --target wasm32-unknown-unknown
+          # The wasm cross-build compiles the standard library, which needs its sources.
+          rustup component add rust-src --toolchain "$rust"
+          rustup override set "$rust"
+          rustc --version
+
+      - name: Cache Cargo registry and build output
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ steps.toolchain.outputs.rust }}-${{ steps.mod.outputs.pin }}
+          # The tool has its own cache above.
+          cache-bin: "false"
+
+      - name: Unit tests
+        run: cargo test --lib
+
+      - name: Build the package against the server's game source
+        id: package
+        env:
+          # The game's pinned toolchain (the same one the SDK step installed).
+          RUSTUP_TOOLCHAIN: ${{ steps.toolchain.outputs.rust }}
+        run: |
+          # Build inside a checkout of the game the server release is built from. There the tool
+          # takes the in-game-tree path (a path dependency on the game's `crates/horizon-mod-api`)
+          # and fetches no SDK, so the API matches the server exactly.
+          game="$RUNNER_TEMP/horizon"
+          git init --quiet "$game"
+          git -C "$game" remote add origin "$GAME_REPO"
+          git -C "$game" fetch --quiet --depth 1 origin "$GAME_COMMIT"
+          git -C "$game" checkout --quiet --detach FETCH_HEAD
+          mkdir -p "$game/mods/easy-auth"
+          git archive HEAD | tar -x -C "$game/mods/easy-auth"
+          cd "$game/mods/easy-auth"
+          # The release version the workflow computed: put it in the package and its crate.
+          sed -i "s/^version = \".*\"$/version = \"${{ steps.mod.outputs.version }}\"/" horizon-mod.toml Cargo.toml
+          sed -i 's|path = ".horizon/sdk/api/crates/horizon-mod-api"|path = "../../crates/horizon-mod-api"|' Cargo.toml
+          printf '\n[workspace]\n' >> Cargo.toml
+          cargo horizon-mod build --wasm
+
+          id="${{ steps.mod.outputs.id }}"
+          name="$id-${{ steps.mod.outputs.version }}.hmod"
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          cp "target/horizon-mod/$id.hmod" "$GITHUB_WORKSPACE/dist/$name"
+          sha=$(sha256sum "$GITHUB_WORKSPACE/dist/$name" | cut -d' ' -f1)
+          echo "$sha  $name" > "$GITHUB_WORKSPACE/dist/$name.sha256"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "sha256=$sha" >> "$GITHUB_OUTPUT"
+          echo "### Built \`$name\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "SHA-256: \`$sha\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check the package
+        # In the game tree the check reads the built mod.wasm and skips the SDK's uses table:
+        # the game source is the API.
+        env:
+          RUSTUP_TOOLCHAIN: ${{ steps.toolchain.outputs.rust }}
+        run: |
+          cd "$RUNNER_TEMP/horizon/mods/easy-auth"
+          cargo horizon-mod check
+
+      - name: Check the built file
+        # The same check the registry's `stage` bot runs on a submitted file. Run outside the
+        # project folder, so it checks the file alone.
+        run: |
+          set -o pipefail   # a failed check fails the step, even through tee
+          cd "$RUNNER_TEMP"
+          cargo horizon-mod check "$GITHUB_WORKSPACE/dist/${{ steps.package.outputs.name }}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Is this version already published?
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ steps.mod.outputs.version }}
+        run: |
+          if gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null | grep -qx false; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::$TAG is already published; it won't be replaced. Bump version in horizon-mod.toml for a new release."
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check the published file
+        # A published version never changes, so check the exact file players and the registry get.
+        if: steps.release.outputs.published == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ steps.mod.outputs.version }}
+          NAME: ${{ steps.package.outputs.name }}
+        run: |
+          set -o pipefail   # a failed check fails the step, even through tee
+          mkdir -p "$RUNNER_TEMP/published"
+          gh release download "$TAG" -p "$NAME" -D "$RUNNER_TEMP/published"
+          cd "$RUNNER_TEMP"
+          {
+            echo "### Published \`$NAME\` ($TAG)"
+            echo "SHA-256: \`$(sha256sum "published/$NAME" | cut -d' ' -f1)\`"
+            echo '```'
+            cargo horizon-mod check "published/$NAME"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the package as an artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: dist/
+          if-no-files-found: error
+
+      - name: Upload to the draft release
+        if: steps.release.outputs.published != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ steps.mod.outputs.version }}
+          NAME: ${{ steps.package.outputs.name }}
+          ID: ${{ steps.mod.outputs.id }}
+          SHA256: ${{ steps.package.outputs.sha256 }}
+          VERSION: ${{ steps.mod.outputs.version }}
+          PIN: ${{ steps.mod.outputs.pin }}
+        run: |
+          cat > notes.md <<EOF
+          Easy Auth $VERSION for Horizon.
+
+          WebAssembly mod, pinned to Horizon \`$PIN\`. Server-side only: players join with a vanilla client.
+
+          | File | SHA-256 |
+          |---|---|
+          | \`$NAME\` | \`$SHA256\` |
+
+          EOF
+
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" != "true" ]; then
+              echo "::error::Release $TAG is already published. A published file never changes: bump the version."
+              exit 1
+            fi
+            gh release upload "$TAG" "dist/$NAME" "dist/$NAME.sha256" --clobber
+            gh release edit "$TAG" --notes-file notes.md --target "$GITHUB_SHA"
+          else
+            gh release create "$TAG" "dist/$NAME" "dist/$NAME.sha256" \
+              --draft --target "$GITHUB_SHA" --title "Easy Auth $VERSION" --notes-file notes.md
+          fi
+          echo "Uploaded to draft release $TAG: $(gh release view "$TAG" --json url --jq .url)" >> "$GITHUB_STEP_SUMMARY"

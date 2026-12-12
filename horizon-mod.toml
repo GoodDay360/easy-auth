@@ -1,0 +1,16 @@
+id = "easy_auth"
+name = "Easy Auth"
+version = "0.1.0"
+description = "PIN accounts for offline-mode servers: new players are held as spectators until they register or log in. Server-side only: vanilla clients need nothing."
+authors = ["GoodDay360"]
+license = "MIT"
+# Server-side only. The PIN dialogs are vanilla 26.3 dialogs (`PlayerRef::show_dialog_id`), and
+# every check runs on the server; players join with a plain vanilla client.
+api = "0.2"
+side = "server"
+# Required as-is in every Horizon manifest; it does not mean the mod adds registry content.
+capabilities = ["registries"]
+
+[wasm]
+sha512 = "ac0bb690ab797ccd381793650e38cdda3bffce1906f433d72f417c31403cfa8d391b029f9bb503ad0d26ca631e3d969e07bf00e85df9c63a2ac41e9ed908ce2a"
+toolchain = "1.99.1 58cf8f9c35b355199727627d07ae34a4e2846d67"
