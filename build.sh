@@ -9,7 +9,7 @@ cd "$(dirname "$0")"
 INSTANCE_ID=easy-auth-dev
 INSTANCE_NAME="Easy Auth Dev"
 # The Horizon build the SDK in Cargo.toml is pinned to.
-HORIZON_VERSION=nightly-2026-12-06-11cd443
+HORIZON_VERSION=nightly-2026-12-25-0342a42
 MOD_ID=$(sed -n 's/^id = "\(.*\)"$/\1/p' horizon-mod.toml | head -1)
 
 cargo horizon-mod build --wasm "$@"

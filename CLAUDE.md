@@ -57,6 +57,6 @@ and returns the player to the login form.
 - `./build.sh`: `cargo horizon-mod build --wasm`, then installs into **Easy Auth Dev**.
 - `./play.sh [--world Test --creative]`: starts that instance.
 - `cargo test --lib` (Rust 1.99.1 override), `cargo horizon-mod check`.
-- Pinned to Horizon `11cd443` (Dec 6 nightly, game 26.3): `[package.metadata.horizon] sdk`.
+- Pinned to Horizon `0342a42` (Dec 25 nightly, game 26.3): `[package.metadata.horizon] sdk`.
 - `.github/workflows/build.yml` builds against the server's game source on pushes to `build`
   and uploads a draft release `v<version>`.

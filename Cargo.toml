@@ -1,6 +1,6 @@
 [package]
 name = "mod-easy-auth"
-version = "0.1.2"
+version = "0.1.4"
 edition = "2024"
 
 [dependencies]
@@ -10,4 +10,4 @@ horizon-mod-api = { path = ".horizon/sdk/api/crates/horizon-mod-api" }
 
 # The SDK build this mod is made for: `cargo horizon-mod update` moves it.
 [package.metadata.horizon]
-sdk = "11cd4438f756aa5ed1fb90802dfde0cf7a9e38be"
+sdk = "0342a42bd8279d6d5ba4b06ef6f3271b797f5667"
