@@ -43,8 +43,6 @@ env:
   GAME_COMMIT: 0342a42bd8279d6d5ba4b06ef6f3271b797f5667
   # The Horizon commit the registry's reviewers check with; the tool is built from it.
   REGISTRY_REV_URL: https://gitlab.com/horizon-rust/horizon-mods/-/raw/main/.github/horizon-rev
-  # Horizon moved to GitLab; SDKs are published here, not on GitHub releases.
-  HORIZON_SDK_BASE: https://dl.playhorizon.dev
   HORIZON_API: https://gitlab.com/api/v4/projects/horizon-rust%2Fhorizon
 
 jobs:
