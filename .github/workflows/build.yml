@@ -122,8 +122,9 @@ jobs:
           key: horizon-sdk-${{ runner.os }}-${{ steps.mod.outputs.pin }}
 
       - name: Fetch the pinned SDK
-        # Any SDK command fetches it when missing; this one only searches the hook list.
-        run: cargo horizon-mod hooks client_tick_pre > /dev/null
+        # `check` fetches the SDK into .horizon/sdk/; the next step reads its toolchain.
+        # (`hooks` only reads an already prepared SDK in this tool version.)
+        run: cargo horizon-mod check > /dev/null
 
       - name: Use the SDK's Rust toolchain
         id: toolchain
