@@ -122,9 +122,9 @@ jobs:
           key: horizon-sdk-${{ runner.os }}-${{ steps.mod.outputs.pin }}
 
       - name: Fetch the pinned SDK
-        # `check` fetches the SDK into .horizon/sdk/; the next step reads its toolchain.
-        # (`hooks` only reads an already prepared SDK in this tool version.)
-        run: cargo horizon-mod check > /dev/null
+        # `build --wasm` fetches the SDK into .horizon/sdk/ (a missing mod.wasm makes `check`
+        # refuse the committed [wasm] manifest). The next step reads its toolchain.
+        run: cargo horizon-mod build --wasm
 
       - name: Use the SDK's Rust toolchain
         id: toolchain
